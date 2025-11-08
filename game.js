@@ -14,7 +14,28 @@ const game = {
   bullets: [],
   particles: [],
   stars: [],
+  powerups: [],
+  ufos: [],
 };
+
+// Sound effects
+const sounds = {
+  shoot: new Audio("sounds/shoot.wav"),
+  explosion: new Audio("sounds/explosion.wav"),
+  thrust: new Audio("sounds/thrust.wav"),
+  background: new Audio("sounds/background.mp3"),
+};
+sounds.background.loop = true;
+sounds.background.play(); // Start background music
+
+// High scores
+let highScores = JSON.parse(localStorage.getItem("asteroidsHighScores")) || [];
+function saveHighScore(score) {
+  highScores.push(score);
+  highScores.sort((a, b) => b - a);
+  highScores = highScores.slice(0, 5); // Top 5
+  localStorage.setItem("asteroidsHighScores", JSON.stringify(highScores));
+}
 
 // Ship class
 class Ship {
@@ -38,6 +59,7 @@ class Ship {
     if (this.thrust > 0) {
       this.velocity.x += Math.cos(this.angle) * 0.15;
       this.velocity.y += Math.sin(this.angle) * 0.15;
+      sounds.thrust.play();
     }
 
     // Apply friction
@@ -109,6 +131,7 @@ class Ship {
       this.velocity
     );
     game.bullets.push(bullet);
+    sounds.shoot.play();
   }
 }
 
@@ -285,6 +308,63 @@ class Star {
   }
 }
 
+// PowerUp class
+class PowerUp {
+  constructor(x, y, type) {
+    this.x = x;
+    this.y = y;
+    this.type = type; // 'shield', 'multishot'
+    this.radius = 10;
+  }
+  update() {
+    // Similar to Asteroid update, but maybe slower
+    // For now, no movement
+  }
+  draw() {
+    ctx.fillStyle = "#ff0";
+    ctx.beginPath();
+    ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+// UFO class
+class UFO {
+  constructor() {
+    this.x = Math.random() * canvas.width;
+    this.y = 0;
+    this.velocity = { x: 2, y: 1 };
+    this.radius = 20;
+  }
+  update() {
+    this.x += this.velocity.x;
+    this.y += this.velocity.y;
+    // Wrap screen
+    if (this.x < 0) this.x = canvas.width;
+    if (this.x > canvas.width) this.x = 0;
+    if (this.y < 0) this.y = canvas.height;
+    if (this.y > canvas.height) this.y = 0;
+    // Occasionally shoot
+    if (Math.random() < 0.005) this.shoot();
+  }
+  draw() {
+    ctx.strokeStyle = "#f00";
+    ctx.beginPath();
+    ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  shoot() {
+    // Similar to Ship.shoot()
+    const bullet = new Bullet(
+      this.x,
+      this.y + this.radius,
+      Math.PI / 2, // Downward
+      { x: 0, y: 0 }
+    );
+    game.bullets.push(bullet);
+  }
+}
+
 // Keyboard input
 const keys = {};
 
@@ -325,6 +405,7 @@ function createExplosion(x, y, count = 10) {
   for (let i = 0; i < count; i++) {
     game.particles.push(new Particle(x, y));
   }
+  sounds.explosion.play();
 }
 
 // Initialize starfield background
@@ -342,6 +423,8 @@ function initStars() {
 // Initialize level
 function initLevel() {
   game.asteroids = [];
+  game.powerups = [];
+  game.ufos = [];
   const asteroidCount = 3 + game.level;
 
   for (let i = 0; i < asteroidCount; i++) {
@@ -368,6 +451,8 @@ function resetGame() {
   game.ship = new Ship(canvas.width / 2, canvas.height / 2);
   game.bullets = [];
   game.particles = [];
+  game.powerups = [];
+  game.ufos = [];
   initStars();
   initLevel();
   updateUI();
@@ -414,6 +499,14 @@ function gameLoop() {
       canvas.width / 2,
       canvas.height / 2 + 50
     );
+    ctx.font = "18px Courier New";
+    highScores.forEach((score, i) => {
+      ctx.fillText(
+        `${i + 1}. ${score}`,
+        canvas.width / 2,
+        canvas.height / 2 + 80 + i * 20
+      );
+    });
     requestAnimationFrame(gameLoop);
     return;
   }
@@ -444,6 +537,23 @@ function gameLoop() {
     asteroid.draw();
   });
 
+  // Update and draw powerups
+  game.powerups.forEach((powerup) => {
+    powerup.update();
+    powerup.draw();
+  });
+
+  // Update and draw ufos
+  game.ufos.forEach((ufo) => {
+    ufo.update();
+    ufo.draw();
+  });
+
+  // Spawn UFO if score > 1000 and no UFOs
+  if (game.score > 1000 && game.ufos.length === 0) {
+    game.ufos.push(new UFO());
+  }
+
   // Update and draw particles
   game.particles = game.particles.filter((particle) => {
     particle.update();
@@ -471,6 +581,27 @@ function gameLoop() {
 
         // Create explosion
         createExplosion(asteroid.x, asteroid.y, 8);
+
+        // Possibly spawn powerup
+        if (Math.random() < 0.1) {
+          game.powerups.push(new PowerUp(asteroid.x, asteroid.y, "shield"));
+        }
+        break;
+      }
+    }
+    // Check bullet-ufo collisions
+    if (i >= game.bullets.length) continue; // Bullet might be removed
+    for (let j = game.ufos.length - 1; j >= 0; j--) {
+      const ufo = game.ufos[j];
+      if (checkCollision(bullet, ufo, 2, ufo.radius)) {
+        // Remove bullet and ufo
+        game.bullets.splice(i, 1);
+        game.ufos.splice(j, 1);
+        // Update score
+        game.score += 200;
+        updateUI();
+        // Create explosion
+        createExplosion(ufo.x, ufo.y, 15);
         break;
       }
     }
@@ -495,9 +626,53 @@ function gameLoop() {
           // Game over
           game.ship = null;
           game.isGameOver = true;
+          saveHighScore(game.score);
           document.getElementById("gameOver").style.display = "block";
         }
         break;
+      }
+    }
+  }
+
+  // Check ship-ufo collisions
+  if (game.ship && !game.ship.invulnerable) {
+    for (let i = game.ufos.length - 1; i >= 0; i--) {
+      const ufo = game.ufos[i];
+      if (checkCollision(game.ship, ufo, game.ship.radius, ufo.radius)) {
+        // Destroy ship
+        createExplosion(game.ship.x, game.ship.y, 20);
+        game.lives--;
+        updateUI();
+
+        if (game.lives > 0) {
+          // Respawn ship
+          game.ship = new Ship(canvas.width / 2, canvas.height / 2);
+        } else {
+          // Game over
+          game.ship = null;
+          game.isGameOver = true;
+          saveHighScore(game.score);
+          document.getElementById("gameOver").style.display = "block";
+        }
+        break;
+      }
+    }
+  }
+
+  // Check ship-powerup collisions
+  if (game.ship) {
+    for (let i = game.powerups.length - 1; i >= 0; i--) {
+      const powerup = game.powerups[i];
+      if (
+        checkCollision(game.ship, powerup, game.ship.radius, powerup.radius)
+      ) {
+        // Apply powerup effect
+        if (powerup.type === "shield") {
+          game.ship.invulnerable = true;
+          game.ship.invulnerableTime = 300; // 5 seconds
+        }
+        // Remove powerup
+        game.powerups.splice(i, 1);
       }
     }
   }
