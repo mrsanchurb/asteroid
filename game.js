@@ -98,7 +98,22 @@ class Ship {
     ctx.translate(this.x, this.y);
     ctx.rotate(this.angle);
 
-    // Draw ship (triangle)
+    // Draw ship (triangle) with gradient
+    const gradient = ctx.createLinearGradient(0, -15, 0, 15);
+    gradient.addColorStop(
+      0,
+      this.invulnerable && Math.floor(Date.now() / 100) % 2 ? "#666" : "#ccc"
+    );
+    gradient.addColorStop(
+      0.5,
+      this.invulnerable && Math.floor(Date.now() / 100) % 2 ? "#888" : "#fff"
+    );
+    gradient.addColorStop(
+      1,
+      this.invulnerable && Math.floor(Date.now() / 100) % 2 ? "#444" : "#aaa"
+    );
+
+    ctx.fillStyle = gradient;
     ctx.strokeStyle =
       this.invulnerable && Math.floor(Date.now() / 100) % 2 ? "#888" : "#fff";
     ctx.lineWidth = 2;
@@ -107,6 +122,7 @@ class Ship {
     ctx.lineTo(-10, -10);
     ctx.lineTo(-10, 10);
     ctx.closePath();
+    ctx.fill();
     ctx.stroke();
 
     // Draw thrust flame
@@ -189,6 +205,9 @@ class Asteroid {
     this.rotation = (Math.random() - 0.5) * 0.05;
     this.angle = 0;
 
+    // Random color
+    this.hue = Math.random() * 360;
+
     // Generate random asteroid shape
     this.points = [];
     const numPoints = 8 + Math.floor(Math.random() * 4);
@@ -219,14 +238,23 @@ class Asteroid {
     ctx.translate(this.x, this.y);
     ctx.rotate(this.angle);
 
-    ctx.strokeStyle = "#fff";
-    ctx.lineWidth = 2;
+    // Create radial gradient for texture with random color
+    const gradient = ctx.createRadialGradient(0, 0, 0, 0, 0, this.radius);
+    gradient.addColorStop(0, `hsl(${this.hue}, 70%, 60%)`);
+    gradient.addColorStop(0.7, `hsl(${this.hue}, 50%, 40%)`);
+    gradient.addColorStop(1, `hsl(${this.hue}, 30%, 20%)`);
+
+    ctx.fillStyle = gradient;
     ctx.beginPath();
     ctx.moveTo(this.points[0].x, this.points[0].y);
     for (let i = 1; i < this.points.length; i++) {
       ctx.lineTo(this.points[i].x, this.points[i].y);
     }
     ctx.closePath();
+    ctx.fill();
+
+    ctx.strokeStyle = `hsl(${this.hue}, 30%, 20%)`;
+    ctx.lineWidth = 2;
     ctx.stroke();
 
     ctx.restore();
